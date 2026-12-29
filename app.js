@@ -607,12 +607,13 @@ const signed = (book, x) => { const v = twd(book, x); return v == null ? null : 
 function byCat(book, ym) { const o = {}; for (const x of book.tx) { if (!live(x) || x.day.slice(0, 7) !== ym) continue; const v = signed(book, x); if (v == null) continue; const k = catOf(book, x); (o[k] = o[k] || { sum: 0, n: 0 }).sum += v; o[k].n++; } return o; }
 const income = (book, ym) => book.tx.filter(x => x.kind === 'income' && !x.gone && x.day.slice(0, 7) === ym).reduce((s, x) => s + (twd(book, x) || 0), 0);
 function trend(book, ym, n) { const out = []; for (let k = n - 1; k >= 0; k--) { const [y, m] = shift(+ym.slice(0, 4), +ym.slice(5, 7), -k), q = `${y}-${p2(m)}`; out.push({ ym: q, sum: month(book, q).sum, inc: income(book, q) }); } return out; }
-// 上班通勤：按一次記當天的車錢，一天一筆，再按同一個就取消。路線和票價在 cfg.go，x.go 是幾趟
-const goOf = (book, day) => book.tx.find(x => x.go && !x.gone && x.day === day);
+// 上班通勤：按一次記當天的車錢，一天一筆，再按同一個就取消。路線和票價在 cfg.go，x.go 是幾趟。
+// x.go = 3 是另一種車錢（cfg.go.more），自己算一筆，可以和來回或單程同一天
+const goOf = (book, day, more) => book.tx.find(x => x.go && !x.gone && x.day === day && (x.go === 3) === !!more);
 function setGo(book, day, n, now) {
-  const g = book.cfg.go, o = goOf(book, day); if (!g || !(g.fare > 0) || !(n === 1 || n === 2)) return { stop: '先填票價。' };
+  const g = book.cfg.go, m = n === 3, w = m ? g && g.more : g, o = goOf(book, day, m); if (!w || !(w.fare > 0) || !(n === 1 || n === 2 || m)) return { stop: '先填票價。' };
   if (o) { book.tx = book.tx.filter(x => x !== o); if (o.go === n) return { did: 'off' }; }
-  const r = addManual(book, { kind: 'spend', amt: g.fare * n, cur: 'TWD', shop: n === 2 ? '通勤來回' : '通勤單程', cat: '交通', day }, now); if (r.stop) return r; book.tx.find(x => x.id === r.id).go = n; return { did: 'on', id: r.id };
+  const r = addManual(book, { kind: 'spend', amt: m ? w.fare : g.fare * n, cur: 'TWD', shop: m ? '通勤' + (w.name || '短程') : n === 2 ? '通勤來回' : '通勤單程', cat: '交通', day }, now); if (r.stop) return r; book.tx.find(x => x.id === r.id).go = n; return { did: 'on', id: r.id };
 }
 // 訂閱：同一家店、差不多的金額、每個月差不多同一天。常見的訂閱第一次扣就認得，其他的要看到三次。
 const SUBS = /netflix|spotify|youtube ?(premium|music)|disney ?(\+|plus)|icloud|apple\.com\/bill|chatgpt|openai|claude\.ai|anthropic|notion|canva|adobe|google ?(one|storage)|kkbox|kktv|friday影音|patreon|github|dropbox|nintendo ?switch ?online|playstation ?plus|crunchyroll|動畫瘋|duolingo/i;
@@ -726,7 +727,10 @@ function startLedger(L, book, opt) {
     ${health()}`;
   }
   // 通勤：來回或單程按一下，再按一次取消
-  function goRow() { const g = book.cfg.go; if (!g || !(g.fare > 0)) return ''; const o = L.goOf(book, today()); return `<section class="go"><div class="r1 mid"><b class="nm">${ic('交通')}今天通勤</b><span class="sub">${o ? '記好了，再按一次取消' : esc(g.name)}</span></div><div class="seg" role="group" aria-label="今天通勤">${[[2, '來回'], [1, '單程']].map(([n, t]) => `<button data-a="go" data-v="${n}" aria-pressed="${!!o && o.go === n}">${t} NT$${nt(g.fare * n)}</button>`).join('')}</div></section>`; }
+  function goRow() {
+    const g = book.cfg.go, m = g && g.more, d = today(), o = L.goOf(book, d), q = L.goOf(book, d, true), bs = !g ? [] : (g.fare > 0 ? [[2, '來回', g.fare * 2, o && o.go === 2], [1, '單程', g.fare, o && o.go === 1]] : []).concat(m && m.fare > 0 ? [[3, m.name || '短程', m.fare, q]] : []); if (!bs.length) return '';
+    return `<section class="go"><div class="r1 mid"><b class="nm">${ic('交通')}今天通勤</b><span class="sub">${o || q ? '記好了，再按一次取消' : esc(g.name)}</span></div><div class="seg" role="group" aria-label="今天通勤">${bs.map(([n, t, a, on]) => `<button data-a="go" data-v="${n}" aria-pressed="${!!on}">${esc(t)} <span class="nb">NT$${nt(a)}</span></button>`).join('')}</div></section>`;
+  }
   function health() {
     const o = opt.last, short = s => s.name.split(/[、,，]/)[0], got = book.cfg.sources.map(s => [short(s), book.last[s.id]]).filter(x => x[1]).sort((a, b) => b[1] - a[1]), none = book.cfg.sources.filter(s => !book.last[s.id]).map(short), ago = t => { const n = L.dayNum(today()) - L.dayNum(L.dayOf(t, book.cfg.tz)); return n <= 0 ? '今天' : n + ' 天前'; };
     if (trial && !o) return ''; const line = x => `<div class="row"><div class="r1"><span class="${x.ok ? '' : 'bad'}">${esc(x.text)}</span></div><div class="sub">${clock(x.t)}</div></div>`;
@@ -834,7 +838,7 @@ function startLedger(L, book, opt) {
     return `<section>${c ? `<div class="strip" role="group" aria-label="選一張卡">${own.map(k => `<button data-a="kpick" data-v="${esc(k.id)}" aria-pressed="${k === c}" aria-label="${esc(k.name)}">${face(k, true)}</button>`).join('')}</div><select id="kard" data-a="kard" aria-label="選一張卡">${own.map(k => `<option value="${esc(k.id)}" ${k === c ? 'selected' : ''}>${esc(k.name)}</option>`).join('')}</select>
       <div class="kard"><div class="r1 mid"><p class="chips"><span>${c.cur === 'TWD' ? '台幣' : c.cur === 'USD' ? '美元' : esc(c.cur)}</span>${c.debit ? '<span>金融卡</span>' : `<span>結帳 ${c.close ? `${c.closeEst ? '約 ' : ''}${c.close} 日` : '沒填'}</span>${c.due ? `<span>繳款 ${c.dueEst ? '約 ' : ''}${c.due} 日</span>` : ''}`}</p>${tool('kedit', 'edit', '修改 ' + c.name, `data-v="${esc(c.id)}"`)}</div>${perks(c)}</div>` : '<p class="sub">還沒有卡。</p>'}<button class="b gap" data-a="knew">＋ 加一張卡</button></section>
       ${trial ? '' : `${S.listMsg ? `<p role="status" class="res">${esc(S.listMsg)}</p>` : ''}${fold('upd', 'sync', '更新優惠', X.read ? `${md(X.read)} 查的` : '', () => `<label for="l-text">貼上 Claude 給你的更新</label><textarea id="l-text" rows="4">${esc(S.list)}</textarea><button class="b p" data-a="listin">更新</button><p class="sub">只換優惠和回饋規則，紀錄不動。登錄要你自己去銀行做。</p>`)}`}
-      ${fold('fx', 'coin', '匯率', '', () => `<div class="f">${['USD', 'JPY', 'KRW', 'EUR'].map(k => { const r = book.cfg.rates.filter(x => x.cur === k).slice(-1)[0]; return `<label>1 ${k} = NT$${r ? `（${md(r.day)}）` : ''}<input id="r-${k}" inputmode="decimal" value="${r ? r.twd : ''}"></label>`; }).join('')}</div><button class="b" data-a="rates">存</button><p class="sub">先用來估，對過帳單就改成實際金額。</p>`)}${book.cfg.go ? fold('gof', '交通', '通勤', `單程 NT$${nt(book.cfg.go.fare || 0)}`, () => `<div class="f"><label>路線<input id="g-name" maxlength="24" value="${esc(book.cfg.go.name)}"></label><label>單程票價<input id="g-fare" inputmode="numeric" value="${book.cfg.go.fare || ''}"></label></div><button class="b" data-a="gosave">存</button><p class="sub">改了只影響之後記的。買月票的話，票價清空，按鈕就會收起來。</p>`) : ''}`;
+      ${fold('fx', 'coin', '匯率', '', () => `<div class="f">${['USD', 'JPY', 'KRW', 'EUR'].map(k => { const r = book.cfg.rates.filter(x => x.cur === k).slice(-1)[0]; return `<label>1 ${k} = NT$${r ? `（${md(r.day)}）` : ''}<input id="r-${k}" inputmode="decimal" value="${r ? r.twd : ''}"></label>`; }).join('')}</div><button class="b" data-a="rates">存</button><p class="sub">先用來估，對過帳單就改成實際金額。</p>`)}${book.cfg.go ? fold('gof', '交通', '通勤', `單程 NT$${nt(book.cfg.go.fare || 0)}`, () => `<div class="f"><label>路線<input id="g-name" maxlength="24" value="${esc(book.cfg.go.name)}"></label><label>單程票價<input id="g-fare" inputmode="numeric" value="${book.cfg.go.fare || ''}"></label><label>另一種叫什麼<input id="g-mname" maxlength="6" value="${esc((book.cfg.go.more || {}).name || '短程')}"></label><label>另一種票價<input id="g-mfare" inputmode="numeric" value="${(book.cfg.go.more || {}).fare || ''}"></label></div><button class="b" data-a="gosave">存</button><p class="sub">改了只影響之後記的。票價清空，那個按鈕就會收起來。</p>`) : ''}`;
   }
   const views = { now, list, bill, try: tryTab, safe, cards: cardsTab };
   function draw(keep) {
@@ -897,7 +901,7 @@ function startLedger(L, book, opt) {
       const k = Object.assign({}, old || {}, { id: e.isNew ? 'c' + Date.now() : e.id, name: nm, app, src: srcId, cur: draft.cur, close, closeEst: !!(old && old.closeEst && old.close === close), due: dd, dueEst: !!(old && old.dueEst && old.due === dd), tail, fxFee: old && old.cur === draft.cur && old.fxFee != null ? old.fxFee : draft.cur === 'TWD' ? .015 : 0, rewards }); if (!sameRule) k.listRules = false; if (rewards.length) k.noReward = false;
       const i = cards().findIndex(c => c.id === k.id); if (i < 0) cards().splice(cards().filter(c => !c.kind).length, 0, k); else cards()[i] = k; S.kard = k.id; S.edit = null; S.msg = ''; save();
     },
-    go(e) { const r = L.setGo(book, today(), +e.v, Date.now()); if (!r.stop) save(); }, gosave() { book.cfg.go = { name: v('g-name').trim().slice(0, 24), fare: Math.max(0, Math.round(num(v('g-fare')) || 0)) }; save(); },
+    go(e) { const r = L.setGo(book, today(), +e.v, Date.now()); if (!r.stop) save(); }, gosave() { const f = k => Math.max(0, Math.round(num(v(k)) || 0)); book.cfg.go = { name: v('g-name').trim().slice(0, 24), fare: f('g-fare'), more: { name: v('g-mname').trim().slice(0, 6) || '短程', fare: f('g-mfare') } }; save(); },
     rates() { ['USD', 'JPY', 'KRW', 'EUR'].forEach(k => { const n = num(v('r-' + k)), l = book.cfg.rates.filter(x => x.cur === k).slice(-1)[0]; if (n > 0 && (!l || l.twd !== n)) { book.cfg.rates = book.cfg.rates.filter(x => !(x.cur === k && x.day === today())); book.cfg.rates.push({ cur: k, day: today(), twd: n }); } }); save(); }
   };
   root.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (!b || !acts[b.dataset.a] || b.tagName === 'SELECT' || b.tagName === 'INPUT') return; acts[b.dataset.a]({ id: +b.dataset.id, v: b.dataset.v }); draw(true); });
