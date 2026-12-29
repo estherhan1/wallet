@@ -52,11 +52,15 @@ const R = {
   refund: /退款|沖銷|負項交易|授權已取消|並退還|取消通知|退貨|退刷|刷退|退回|沖正|(交易|消費|訂單|付款).{0,4}(已)?取消|refund|return(ed)?\b.{0,20}(credit|purchase)|merchant credit|credit(ed)? (of|from|for|to your (card|account))|issued (you )?a (statement )?credit/i,
   topup: /added .{0,16}to apple cash|加值|儲值|\badded\b.{0,20}balance|we added|top[- ]?up|reload|autoload/i,
   pend: /(?:\bpending:|預授權|預先授權|預約授權|保留(款|額度)|圈存|押金|pre-?auth|authorization hold|temporary (hold|authorization)|\bhold\b|pending[^.]{0,20}(authorization|hold))/i,
-  spend: /簽帳|訂閱費|was used|消費明細|刷了|付了|@|繳交|已扣繳|扣繳成功|消費|刷卡|授權|交易|付款|支付|扣款|感應|購物|買了|結帳|purchase|transaction|charge|spent|paid|payment|authorized|approved|used at|分期/i
+  spend: /花了|花費|刷好了|扣掉|billed \$|used your card|card used|已繳|繳(款|費|納)(成功|完成)|posted to your|簽帳|訂閱費|was used|消費明細|刷了|付了|@|繳交|已扣繳|扣繳成功|消費|刷卡|授權|交易|付款|支付|扣款|感應|購物|買了|結帳|purchase|transaction|charge|spent|paid|payment|authorized|approved|used at|分期/i
 };
+// 廣告的口氣。單獨出現不算數，要沒有「已經刷了」的寫法才當廣告（看 DONE）
+const AD = /開戶|新戶|新客|首[次刷筆綁儲]|核卡|辦卡|申辦|綁(定|卡)|推薦|邀(請|好友|你)|好友|(?<!發)[送賺搶抽]|好禮|贈|紅包|加碼|任\s*[\d一二三兩]+\s*筆|每筆|筆筆|滿\s*(額|NT|\$|\d|千|百)|享|領|拿|換\s*(NT|\$|\d)|[省折抵]\s*(NT|\$|\d)|[現再]折|折(扣|價|\s*\d)|省(下)?|回饋(?![^，。,!！\s]{0,5}卡)|優惠|特價|只要|月付|每期|起(?=[，。！!、\s]|$)|最低|最高|高達|低至|限(時|量|定|今)|僅限|名額|最後\s*[\d一二三兩]?\s*(天|日|倒數|機會)|倒數|今天就|即日起|即將|快(來|去|點(?!卡)|看|搶)|馬上|立(即|刻|馬)|點(擊|我|此|開)|活動|登錄|任務|達標|信貸|貸款|借款|年利率|利率|定存|基金|投資|保險|保費|申購|開賣|預購|優先購|週年慶|慶|方案|試算|分期(?=.{0,8}(零|0|利率|優惠|輕鬆|免))|可分|免(手續|年|交易|運|費|利)|購物金|簽到|集點|連續|coupon|offer|bonus|\bsplit your|\bborrow\b|\bloans?\b|\btake \$|\bapr\b|pay over time|no fees|\bpoints\b|\bearn\b|reward|refer|promo|\bdeal|limited|activate|enroll|apply|\bget \$|\bsave\b|when you|if you|you could|up to|\bwin\b|\bnew cardmember|statement credit|don.?t miss|last (day|chance)|expires?\b/i;
+// 已經刷了的寫法：完成、通知，或「在哪裡 消費 多少」連在一起
+const DONE = /(?<![滿內需月日筆次達可到享])(消費|交易|刷卡|付款|購物|支出|花費|簽帳|扣款)\s*(NT|TWD|USD|JPY|EUR|US|HKD|THB|港幣|\$|新[臺台]幣|(?=\d))\s*\$?\s*[\d,]*\d(\.\d+)?\s*元?(?![\d,.]*\s*元?\s*[，,]?\s*(即|就|再?送|享|可(?!分)|最高|贈|抽|以上|次|筆|天|個|張|件|起|現|折|省|領|拿|換|滿|以內|回饋\s*\d+%))|[一1]筆新?的?(消費|交易)|新(消費|交易)|剛剛|買了|結帳(成功|完成)|(付了|花了)\s*[A-Z]{3}|卡\s*[:：(（]?\s*\d{4}\b|[\u4e00-\u9fff]卡\d{4}|店家?名?稱?\s*[:：\/]|(金額|卡號|卡片|卡別)\s*[:：\/　]|posted to your|預授|圈存|保留額度|刷好了|扣掉|billed \$|used your card|card used|紅利可折|you just paid|\$[\d,.]+ spent|已核准|交易成立|已自|已繳|繳(款|費|納)(成功|完成)|(消費|刷卡|交易|付款|支付|扣款|感應|簽帳|授權)(已)?(成功|完成)(?!後|即|就|再|可|享|送|並|\s*[\d一二三兩]+\s*筆)|(消費|刷卡|交易|付款|支付|扣款|簽帳)(金額|店家|商店|特店|通知|時間|日期|明細)|已(經)?(於|在|從|用|以|由|付|扣|刷|支付|授權|完成(付款|交易|扣款|消費))|(?:NT\$?|\$|元)\s*[\d,]*\s*已(付|扣|支|授|完成)|(?<!到|可|可以|指定|只要)(於|在)[^，。！!?？\n]{1,30}?(消費|刷卡|付款|支付|扣款|刷了|花了|感應|用了|付了)(了)?\s*[:：]?\s*(NT|TWD|\$|新[臺台]幣|[臺台]幣|\d)|(刷了|付了|花了|扣了)\s*(NT|TWD|\$|\d)|本筆|這筆|此筆|末[四4]?碼|尾號|特店|you (made|paid|spent) (a )?\$|you made an? |\b(was|been) (charged|authorized|approved|used)\b|is approved for \$|(purchase|transaction|charge) of \$|\$[\d,.]+ (purchase|charge|transaction)?\s*(at|with|from|was)\b|ending in|charged \$/i;
 // 金額前面若是這些字，就不是這筆消費的金額。
-const NOT_BEFORE = /(滿|spend|再刷|再消費|享|送|贈|最高|超過|over|above|exceeds?|訂單金額|點數|餘額|(?<!保留)額度|累計|累積|本期|本月(?!訂閱)|合計已|可用|剩餘|回饋(?!卡)|折抵|折價|折扣|省下|手續費|每期|原價|點數|獲得|限額|現折|再折|折|原交易金額|前金額|扣除手續費|available|balance|limit|total this|remaining|so far|month[- ]to[- ]date|earned|cash ?back|discount|fee)[^\d$,，。;；]{0,10}$/i;
-const NOT_AFTER = /^\s*(點|回饋|的?(優惠|折扣|折價|購物金)|off|back|\/期|每期)/i;
+const NOT_BEFORE = /(滿|spend|再刷|再消費|享|送(?!禮)|贈|最高|超過|over|above|exceeds?|訂單金額|點數|餘額|(?<!保留)額度|累計|累積|本期|本月(?!訂閱)|合計已|可用|剩餘|回饋(?!卡)|折抵|折價|折扣|省下|手續費|每期|原價|點數|獲得|限額|現折|再折|折|原交易金額|前金額|扣除手續費|available|balance|limit|total this|remaining|so far|month[- ]to[- ]date|earned|cash ?back|discount|fee|賺得?|抽|拿|(?<!提)領|省|換|抵|月付|首刷|好禮|價值|只要|加碼|紅包|存滿|(?<!圈)存(?=\s*(NT|\$|\d))|\b(earn(ed)?|save|get|borrow|take)\b|bonus( of)?)[^\d$,，。;；!！]{0,10}$/i;
+const NOT_AFTER = /^\s*(元)?\s*(街口幣|[PＰ]\s?幣|mo\s?幣|(?:OPEN|富邦|蝦|金|購物)\s?幣|LINE ?POINTS?|points?\b|點|紅包|刷卡金|回饋金?|現金回饋|禮券|好禮|抵用|(折價|優惠)券|以上|起(?=$|[，。！!\s])|的?(優惠|折扣|折價|購物金)|off|back|\/期|每期)/i;
 const PREFER = /(消費|金額|刷卡|授權|交易|付款|支付|扣款|實付|共|退款|退貨|加值|儲值|purchase|transaction|charge|charged|spent|paid|payment|amount|refund|credit|of|for|authorized)[^\d]{0,14}$/i;
 const REAL = /(實付|其中|抵用後|實際|實刷|退款金額|退回金額)[^\d]{0,14}$/;
 const HAN = /[\u4e00-\u9fff]/, USB = /chase|amex|american express|capital one|discover|bank of america|bofa|wells fargo|\bciti|apple card|apple cash|venmo|us bank|schwab/i;
@@ -191,16 +195,17 @@ function parse(note, sources) {
   if (R.login.test(text) && !act) return drop('登入通知');
   const isRefund = R.refund.test(text.replace(/(如需|若需|如欲|欲|如要|可|不可|無法)[^。\n]{0,8}(退款|退貨|退換貨)[^。\n]*/g, '')), isTop = R.topup.test(text);
   const got = src && src.type === 'bank' && !wal && !isTop && (!isRefund || /退稅|tax ref/i.test(text)) && (payIn(text, list) || (!isRefund && payOut(text, list))); if (got) return Object.assign({ card: '', sure: false, md: null, memo: '', inst: null, paidBy: null, tail: '', src: src.id, type: 'bank', app: src.name }, got);
-  if (R.bill.test(text) && !isRefund && !/(卡|card).{0,24}(消費|授權|purchase|transaction)/i.test(text)) return drop('帳單或繳款');
+  if (R.bill.test(text) && !isRefund && !(src && src.type === 'wallet' && /(繳(款|費|納)|付款)(成功|完成)|已繳/.test(text) && !/信用卡|卡費|卡款/.test(text)) && !/(卡|card).{0,24}(消費|授權|purchase|transaction)/i.test(text)) return drop('帳單或繳款');
   if (R.move.test(text) && !isTop && !isRefund && !/(消費|刷卡|purchase|特店|商店)/i.test(text)) return drop('轉帳');
   if (/limited[- ]time|amex offers|activate now|add to card|(when|after) you spend|spend \$|received.{0,16}daily cash|數量有限|現折/i.test(text) && !/(付款|消費|交易|刷卡|授權)(已)?(成功|完成)|was (charged|approved|authorized)|you made/i.test(text)) return drop('廣告');
   if (/可申請|邀請|即日起|即將到期|(已|您)獲得.{0,12}(點|回饋|購物金)|(點數?|回饋金?|購物金)(已)?入帳|到期.{0,12}點|點.{0,20}到期/.test(text) && !/(付款|消費|交易|刷卡|授權)(已)?(成功|完成)/.test(text)) return drop('廣告或點數');
-  if (R.promo.test(text)) {
+  if (!wal && !(src && src.type === 'apple') && AD.test(text) && !DONE.test(text)) return drop('廣告');
+  if (R.promo.test(text) && !DONE.test(text)) {
     // 真的消費通知也可能附一句優惠；要有明確完成的消費才留下。
     if (!/(您|你).{0,40}(已|於|在).{0,30}(消費|刷卡|付款|扣款|支付)|消費(金額|通知|成功|完成)|刷卡(金額|成功)|付款(完成|成功|金額)|已(扣款|付款|授權)|授權成功|you (made|paid|spent)|(was|been) (charged|authorized|approved)|(purchase|transaction) of|交易\s*(NT|\$|[A-Z]{3})|card purchase|\$[\d,.]+ at |完成.{0,6}(消費|交易|付款)|退款|refund/i.test(text)) return drop('廣告');
   }
   if (!isRefund && !isTop && !R.spend.test(text) && !R.pend.test(text) && !(src && src.type === 'apple') && !isWal) return list.some(a => !a.bad) ? { kind: 'unread', why: '看不出是不是消費', app: src ? src.id : app.slice(0, 20), template: template(text) } : drop('不是消費');
-  let ok = list.filter(a => !a.bad); if (!ok.length && (R.promo.test(text) || /點|帳單|回饋|優惠|送/.test(text))) return drop('只有優惠或帳單金額');
+  let ok = list.filter(a => !a.bad); if (!ok.length && (R.promo.test(text) || (AD.test(text) && !DONE.test(text)) || /點|帳單|回饋|優惠|送/.test(text))) return drop('只有優惠或帳單金額');
   if (!ok.length) return { kind: 'unread', why: '讀不出是哪個金額', app: src ? src.id : app.slice(0, 20), template: template(text) };
   const orig = ok.filter(a => !a.conv); if (orig.length) ok = orig;
   const pick = ok.find(a => a.real) || ok.find(a => a.good) || ok[0];
