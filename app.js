@@ -946,7 +946,14 @@ async function flush() {
   } catch (e) { wait = wait || t; say('沒存到，30 秒後再試。先不要關掉這頁', true); }
   busy = false; if (wait && !bar.classList.contains('bad')) flush();
 }
-async function peek() { if (gone || document.hidden) return; if (wait) { flush(); return; } if (busy) return; try { const n = book.nid || 0, r = JSON.parse(await call('apiPeek', rev, n)); if (!idle()) return; put(r); if (!r.same) adopt(r.book); app.redraw(); } catch (e) { say('連不到 Google，等一下再試', true); } }
+// 偶爾一次沒連到不吵你，自己再試；連三次都不行才說，連上了就把字收掉
+let lost = 0, looking = false; const LOST = () => navigator.onLine === false ? '現在沒有網路，連上會自己更新' : '連不到 Google，會自己再試';
+async function peek() {
+  if (gone || document.hidden) return; if (wait) { flush(); return; } if (busy || looking) return; looking = true;
+  try { const n = book.nid || 0, r = JSON.parse(await call('apiPeek', rev, n)); if (lost > 2 && !busy && !wait) say(''); lost = 0; if (idle()) { put(r); if (!r.same) adopt(r.book); app.redraw(); } }
+  catch (e) { if (!document.hidden && !gone) { lost++; if (lost > 2) { if (!busy && !wait) say(LOST(), true); } else setTimeout(peek, 3000 * lost); } }
+  looking = false;
+}
 opt.host = { save: b => { wait = JSON.stringify(b); flush(); }, copy, offers: x => { call('apiOffers', JSON.stringify(x)).catch(() => say('優惠沒存到', true)); }, wipe: () => { gone = true; call('apiWipe').then(() => say('刪掉了')).catch(() => say('沒刪成功，請重新整理再試', true)); }, pair: () => call('apiPair').then(c => { opt.pair = c; app.S.devMsg = '做好了，十分鐘內有效。'; app.redraw(); }).catch(e => say(String(e && e.message || e).slice(0, 60), true)), unpair: id => call('apiUnpair', id).then(t => { opt.devs = JSON.parse(t); app.redraw(); say('移除了'); }).catch(() => say('沒移除成功，請再試', true)), bye: () => { if (window.BYE) window.BYE(); }, key: () => call('apiKey').then(k => { opt.key = k; app.redraw(); }).catch(() => say('沒換成功', true)) };
 window.addEventListener('beforeunload', e => { if (busy || wait) e.preventDefault(); });
 const start = async () => { try { const r = JSON.parse(await call('apiOpen')); put(r); book = r.book; opt.extra = r.extra && r.extra.cards && r.extra.read >= EXTRA.read ? r.extra : EXTRA; opt.faces = FACES; app = startLedger(Ledger, book, opt); setInterval(peek, 30000); document.addEventListener('visibilitychange', peek); } catch (e) { box.innerHTML = '<main class="in"><h2>打不開帳本</h2><p id="why"></p></main>'; document.getElementById('why').textContent = String(e && e.message || e).slice(0, 200); } };
