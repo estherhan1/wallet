@@ -129,6 +129,7 @@ nav button{display:grid;justify-items:center;gap:1px;font-size:13px;padding:6px 
 .row>.r1.mid>.nm:last-child{flex:none}.row>.r1.mid>span:first-child{min-width:0;overflow-wrap:anywhere}
 .go{padding:14px 18px}.go .seg{margin-top:10px}.go .nb{white-space:nowrap}.go .seg:has(button:nth-child(3)){grid-template-columns:repeat(3,1fr)}.go .seg:has(button:nth-child(3)) .nb{display:block}
 .where{width:100%;margin-top:8px}
+.undo{margin-bottom:20px;position:sticky;top:76px;z-index:4;box-shadow:0 2px 0 var(--ink)}
 #bar{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(18px + env(safe-area-inset-bottom));z-index:9;max-width:calc(100% - 180px);padding:8px 14px;border:2px solid var(--ink);border-radius:14px;background:var(--panel);font-size:14px;font-weight:700}#bar[hidden]{display:none}
 body{padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);-webkit-text-size-adjust:100%;overscroll-behavior-y:none}nav{top:env(safe-area-inset-top)}
 @media(min-width:900px){body:has(#tab-now[aria-selected=true]):not(:has(.form)) main.in,body:has(#tab-safe[aria-selected=true]) main.in{columns:2;column-gap:20px}main.in>*{break-inside:avoid}}
