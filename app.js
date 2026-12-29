@@ -161,6 +161,18 @@ function payOut(text, list) {
   const a = list.filter(a => !a.bad).find(a => a.real) || list.find(a => !a.bad); if (!a || !(a.v > 0)) return null;
   const fee = !/轉出|匯出|已轉帳|轉帳(交易)?(成功|完成)/.test(text); return { kind: 'out', shop: fee ? '繳費' : '轉出', amt: a.v, cur: a.cur, ask: fee ? '要算花費嗎？繳信用卡費就不要算，會算兩次' : '要算花費嗎？轉給自己或繳卡費不要算' };
 }
+// 帳戶異動通知，例如「台幣帳戶金額異動~提台幣90元」：只說進出，沒說在哪裡花，所以都先問。領現金不記
+const ACCT = /(帳戶|帳號|存款|活存|活儲|[臺台]幣|外幣|資金).{0,14}(異動|變動|往來|進出)|(異動|變動)(通知|金額|明細)/;
+const MCUR = '(?:新?[臺台]幣|NT\\$?|NTD|TWD|US\\$|USD|美[元金]|JPY|日[圓幣元]|EUR|歐元|\\$)', MNUM = '(\\d[\\d,]*(?:\\.\\d+)?)', MOUT = '支出|提出|轉出|匯出|扣款|扣帳|扣繳|扣除|減少|扣|提|支', MIN_ = '存入|轉入|匯入|收入|入帳|增加|存|入';
+const MOVED = new RegExp(`(${MOUT}|${MIN_})(?:金額|了)?\\s*[:：]?\\s*(?:(${MCUR})\\s*[:：]?\\s*\\$?\\s*${MNUM}|${MNUM}\\s*(元|圓|${MCUR}))`), SIGNED = new RegExp(`(?:異動|變動)(?:金額)?\\s*[:：~～]?\\s*(${MCUR})?\\s*([+\\-−])\\s*(${MCUR})?\\s*\\$?\\s*${MNUM}`);
+const mcur = s => !s ? '' : /美|US/.test(s) ? 'USD' : /日|JPY/.test(s) ? 'JPY' : /歐|EUR/.test(s) ? 'EUR' : s === '$' || s === '元' || s === '圓' ? '' : 'TWD';
+function moved(text) {
+  if (!ACCT.test(text) || /消費|刷卡|特店|商店|刷退|退款|退貨|提款|提領|現金|ATM|信用卡|卡費|卡款|設定|啟用|開啟|關閉|門檻|預計|即將|將於|無法|失敗|未成功|未完成|優惠|活動|登錄|回饋|點數|抽|享|送/i.test(text)) return null;
+  let out, cur, n; const m = MOVED.exec(text), s = m ? null : SIGNED.exec(text); if (m) { out = new RegExp(`^(${MOUT})$`).test(m[1]); cur = mcur(m[2] || m[5]); n = m[3] || m[4]; } else if (s) { out = s[2] !== '+'; cur = mcur(s[1] || s[3]); n = s[4]; } else return null;
+  if (!cur) { if (/外幣/.test(text)) return null; cur = 'TWD'; } const v = Number(n.replace(/,/g, '')); if (!(v > 0)) return null; const amt = round(v, dec(cur));
+  if (out) return { kind: 'out', acct: true, shop: '帳戶扣款', amt, cur, ask: '在哪裡花的？領現金、轉給自己或繳卡費就按不算' };
+  const k = PAYIN.find(k => k[2].test(text)); return { kind: k ? 'income' : 'maybe', cat: k ? k[0] : '其他收入', shop: k ? k[1] : '有錢入帳', amt, cur };
+}
 // iOS 27 常常不給第三方 app 的名稱，只給代號（Bundle Identifier）。代號查自 App Store。
 const BUNDLE = { 'com.chase': 'Chase', 'com.capitalone.enterprisemobilebanking': 'Capital One', 'com.discoverfinancial.mobile': 'Discover', 'com.fubon.aibank': 'Fubon+', 'tw.com.piapp.www': 'Pi 拍錢包', 'com.linepaytw.upay': 'LINE Pay', 'com.apple.passbook': 'Wallet', 'com.linebank.tw': 'LINE Bank', 'tw.com.taishinbank.richart': 'Richart', 'tw.com.taishinbank.mobile': '台新銀行', 'com.chinatrust.mobilebank': '中國信託', 'tw.com.esunbank.mobilebanking.release': '玉山銀行', 'tw.com.esunbank.app.esunwallet': '玉山 Wallet', 'com.jkos.jkos': '街口支付', 'tw.gov.post.mpost': '行動郵局', 'com.sinopac.dawho': '大戶DAWHO', 'tw.com.mma.xphone': '永豐行動銀行', 'jp.naver.line': 'LINE', 'com.apple.mobilesms': 'Messages' };
 const appName = s => BUNDLE[half(s).trim().toLowerCase()] || half(s);
@@ -194,7 +206,7 @@ function parse(note, sources) {
   const act = /(消費|刷卡|授權|交易|付款|支付|扣款|退款|退貨|退刷|加值|儲值|感應|購物)(金額|通知|成功|完成|已|共|了|:|：|\s|NT|\$|\d|新)|(purchase|transaction|charge|charged|spent|paid|authorized|approved|refund|credit)/i.test(text);
   if (R.login.test(text) && !act) return drop('登入通知');
   const isRefund = R.refund.test(text.replace(/(如需|若需|如欲|欲|如要|可|不可|無法)[^。\n]{0,8}(退款|退貨|退換貨)[^。\n]*/g, '')), isTop = R.topup.test(text);
-  const got = src && src.type === 'bank' && !wal && !isTop && (!isRefund || /退稅|tax ref/i.test(text)) && (payIn(text, list) || (!isRefund && payOut(text, list))); if (got) return Object.assign({ card: '', sure: false, md: null, memo: '', inst: null, paidBy: null, tail: '', src: src.id, type: 'bank', app: src.name }, got);
+  const got = src && src.type === 'bank' && !wal && !isTop && (!isRefund || /退稅|tax ref/i.test(text)) && (moved(text) || payIn(text, list) || (!isRefund && payOut(text, list))); if (got) return Object.assign({ card: '', sure: false, md: null, memo: '', inst: null, paidBy: null, tail: '', src: src.id, type: 'bank', app: src.name }, got);
   if (R.bill.test(text) && !isRefund && !(src && src.type === 'wallet' && /(繳(款|費|納)|付款)(成功|完成)|已繳/.test(text) && !/信用卡|卡費|卡款/.test(text)) && !/(卡|card).{0,24}(消費|授權|purchase|transaction)/i.test(text)) return drop('帳單或繳款');
   if (R.move.test(text) && !isTop && !isRefund && !/(消費|刷卡|purchase|特店|商店)/i.test(text)) return drop('轉帳');
   if (/limited[- ]time|amex offers|activate now|add to card|(when|after) you spend|spend \$|received.{0,16}daily cash|數量有限|現折/i.test(text) && !/(付款|消費|交易|刷卡|授權)(已)?(成功|完成)|was (charged|approved|authorized)|you made/i.test(text)) return drop('廣告');
@@ -266,13 +278,15 @@ function addIncome(book, p, t) {
   if (p.kind === 'maybe') flag(x, ASK); else if (ins.some(y => y.key && !y.gone && !auto(y) && y.day.slice(0, 7) === day.slice(0, 7) && y.cat === p.cat)) flag(x, `你設過固定的${p.cat}，看是不是同一筆`);
   if (rate(book.cfg, x.cur, x.day) == null) flag(x, '沒有匯率'); book.tx.push(x); return { did: 'add', id: x.id };
 }
+// 帳戶扣款和刷卡通知是不是同一筆錢：信用卡不會當場從帳戶扣，所以不算；銀行或 Apple Pay 要確定是同一家的金融卡
+const fromAcct = (book, src, y) => { const c = card(book, y.card); if (c && c.debit === false) return false; return y.types.includes('wallet') || (!!c && c.debit === true && c.src === src); };
 function addOut(book, p, t) {
   const day = dayOf(t, book.cfg.tz), same = x => x.cur === p.cur && Math.abs(x.amt - p.amt) < .005 && !x.gone, merge = (x, why) => { book.log.merged++; return { did: 'merge', id: x.id, why }; };
   const again = book.tx.find(x => x.ask && x.cur === p.cur && Math.abs(x.amt - p.amt) < .005 && x.src === p.src && Math.abs(x.t - t) <= 5 * MIN); if (again) { again.n++; return merge(again, '同一筆轉出'); }
   // 自己先記過、設成固定的，或付款 app 已經記了：接到同一筆
   const hand = book.tx.find(x => x.kind === 'spend' && same(x) && x.src === 'manual' && !x.go && !x.ask && !x.outOk && (!x.card || (card(book, x.card) || {}).kind === 'cash') && Math.abs(dayNum(x.day) - dayNum(day)) <= (x.key ? 5 : 1)); if (hand) { hand.outOk = true; return merge(hand, '你已經記過這筆'); }
-  const pay = book.tx.find(x => (x.kind === 'spend' || x.kind === 'topup') && same(x) && x.types.includes('wallet') && !x.types.includes('bank') && Math.abs(x.t - t) <= 10 * MIN); if (pay) return merge(pay, '付款 app 已經記了');
-  const x = { id: ++book.seq, t, day, amt: p.amt, cur: p.cur, shop: p.shop, card: card(book, 'cash') ? 'cash' : '', kind: 'out', ask: p.ask, src: p.src, types: ['bank'], memo: '', wallet: '', inst: null, billed: null, st: '', n: 1, why: [p.ask], gone: false, seen: [] };
+  const pay = book.tx.find(x => (x.kind === 'spend' || x.kind === 'topup') && same(x) && !x.ask && (p.acct ? fromAcct(book, p.src, x) : x.types.includes('wallet') && !x.types.includes('bank')) && !x.outOk && Math.abs(x.t - t) <= 10 * MIN); if (pay) { if (p.acct) pay.outOk = true; return merge(pay, p.acct ? '這筆消費已經記了' : '付款 app 已經記了'); }
+  const x = { id: ++book.seq, t, day, amt: p.amt, cur: p.cur, shop: p.shop, card: card(book, 'cash') ? 'cash' : '', kind: 'out', ask: p.ask, src: p.src, types: ['bank'], memo: '', wallet: '', inst: null, billed: null, st: '', n: 1, why: [p.ask], gone: false, seen: [] }; if (p.acct) x.acct = true;
   if (rate(book.cfg, x.cur, x.day) == null) flag(x, '沒有匯率'); book.tx.push(x); return { did: 'add', id: x.id };
 }
 // 手機上：通知一到就先 parse（只剩金額、店名、時間），原文當場丟掉；之後才進帳本。
@@ -283,7 +297,7 @@ function addParsed(book, p, t) {
   if (p.kind === 'ignore') { book.log.ignored++; return { did: 'ignore', why: p.why }; }
   if (p.kind === 'unread') { book.unread.push({ id: ++book.seq, day: dayOf(t, tz), app: p.app, template: p.template }); return { did: 'unread', why: p.why }; }
   if (p.kind === 'income' || p.kind === 'maybe') return addIncome(book, p, t); if (p.kind === 'out') return addOut(book, p, t);
-  if (p.type === 'wallet' && (p.kind === 'spend' || p.kind === 'topup')) { const o = book.tx.find(x => x.kind === 'out' && !x.gone && x.cur === p.cur && Math.abs(x.amt - p.amt) < .005 && Math.abs(x.t - t) <= 10 * MIN); if (o) o.gone = true; }
+  if (p.kind === 'spend' || (p.kind === 'topup' && p.type === 'wallet')) { const y = { card: whichCard(book, p), src: p.src, types: [p.type] }, o = book.tx.find(x => (x.kind === 'out' || (x.acct && x.kind === 'spend')) && !x.gone && x.cur === p.cur && Math.abs(x.amt - p.amt) < .005 && Math.abs(x.t - t) <= 10 * MIN && (x.acct ? fromAcct(book, x.src, y) : p.type === 'wallet')); if (o) o.gone = true; }
   const near = (x, ms) => Math.abs(x.t - t) <= ms, same = x => x.cur === p.cur && Math.abs(x.amt - p.amt) < .005 && x.kind === p.kind && !x.gone;
   const shopOk = x => !x.shop || !p.shop || alike(x.shop, p.shop, book.cfg.names) >= .5;
   const cid = whichCard(book, p), pool = book.tx.filter(x => x.t > t - 3 * DAY && !x.st);
@@ -713,7 +727,7 @@ function startLedger(L, book, opt) {
 
   function checkRow(x) {
     const need = x.why.includes('不知道是哪張卡');
-    return `<div class="row"><div class="r1"><b class="nm">${ic(catIc(x))}${esc(x.shop || '沒寫店名')}</b><b>${money(x.amt, x.cur)}</b></div><div class="sub">${[md(x.day), x.card && x.card !== 'cash' ? esc(name(x.card)) : '', ...x.why.filter(w => !(need && w === '不知道是哪張卡')).map(w => esc(why(w)))].filter(Boolean).join(' · ')}</div><div class="acts${need ? ' line' : ''}">${need ? `<select data-a="setcard" data-id="${x.id}" id="sc${x.id}" aria-label="選卡"><option value="">哪張卡？</option>${cards().filter(c => !c.kind).map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}</select>${tool('no', 'no', '不算', `data-id="${x.id}"`)}` : `<button class="b" data-a="ok" data-id="${x.id}">${ic('ok')}${x.kind === 'pending' || x.kind === 'out' ? '算花費' : x.kind === 'maybe' ? '是收入' : '沒問題'}</button><button class="b" data-a="no" data-id="${x.id}">${ic('no')}${x.kind === 'maybe' ? '不是' : '不算'}</button>`}</div></div>`;
+    return `<div class="row"><div class="r1"><b class="nm">${ic(catIc(x))}${esc(x.shop || '沒寫店名')}</b><b>${money(x.amt, x.cur)}</b></div><div class="sub">${[md(x.day), x.card && x.card !== 'cash' ? esc(name(x.card)) : '', ...x.why.filter(w => !(need && w === '不知道是哪張卡')).map(w => esc(why(w)))].filter(Boolean).join(' · ')}</div>${x.acct && x.kind === 'out' ? `<input class="where" id="ws${x.id}" maxlength="24" aria-label="店名或用途" placeholder="店名或用途，可以先空著">` : ''}<div class="acts${need ? ' line' : ''}">${need ? `<select data-a="setcard" data-id="${x.id}" id="sc${x.id}" aria-label="選卡"><option value="">哪張卡？</option>${cards().filter(c => !c.kind).map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}</select>${tool('no', 'no', '不算', `data-id="${x.id}"`)}` : `<button class="b" data-a="ok" data-id="${x.id}">${ic('ok')}${x.kind === 'pending' || x.kind === 'out' ? '算花費' : x.kind === 'maybe' ? '是收入' : '沒問題'}</button><button class="b" data-a="no" data-id="${x.id}">${ic('no')}${x.kind === 'maybe' ? '不是' : '不算'}</button>`}</div></div>`;
   }
   const SEE = { card: '各張卡', cat: '分類', back: '回饋', six: '近六個月', rec: '月回顧' };
   function now() {
@@ -853,7 +867,7 @@ function startLedger(L, book, opt) {
     fold(e) { S.fold[e.v] = e.v === 'chk' ? true : !seen[e.v]; if (e.v === 'del') S.wipe = false; }, seeun() { S.tab = 'safe'; S.fold.un = true; acts.jump('[data-v=un]'); }, seecard(e) { S.undo = null; S.trip = 0; S.only = e.v; S.cat = ''; S.q = ''; S.tab = 'list'; acts.top(); }, fcat(e) { acts.keep(); S.form.cat = S.form.cat === e.v ? '' : e.v; }, kpick(e) { S.kard = e.v; },
     jump(e) { setTimeout(() => { const n = document.querySelector(typeof e === 'string' ? e : '#chk'); if (n) n.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }, 0); },
     prev() { S.trip = 0; S.ym = shiftYm(S.ym, -1); }, next() { S.trip = 0; if (S.ym < today().slice(0, 7)) S.ym = shiftYm(S.ym, 1); }, tab(e) { S.tab = e.v; S.trip = 0; S.tf = null; S.undo = null; S.wipe = false; S.msg = ''; S.form = null; S.pick = null; S.bud = false; S.fix = null; S.back = null; S.note = ''; S.listMsg = ''; S.open = 0; if (S.tab !== 'list') S.cat = ''; },
-    ok(e) { L.decide(book, e.id, 'ok'); save(); }, no(e) { const x = book.tx.find(x => x.id === e.id); L.decide(book, e.id, 'no'); S.undo = { id: e.id, text: `「${x.shop || '沒寫店名'}」不算了` }; S.open = 0; save(); }, back(e) { L.decide(book, e.id, 'back'); save(); }, undo() { L.decide(book, S.undo.id, 'back'); S.undo = null; save(); },
+    ok(e) { const w = document.getElementById('ws' + e.id); if (w && w.value.trim()) L.decide(book, e.id, 'shop', w.value); L.decide(book, e.id, 'ok'); save(); }, no(e) { const x = book.tx.find(x => x.id === e.id); L.decide(book, e.id, 'no'); S.undo = { id: e.id, text: `「${x.shop || '沒寫店名'}」不算了` }; S.open = 0; save(); }, back(e) { L.decide(book, e.id, 'back'); save(); }, undo() { L.decide(book, S.undo.id, 'back'); S.undo = null; save(); },
     open(e) { S.open = S.open === e.id ? 0 : e.id; S.msg = ''; },
     put(e) {
       const x = book.tx.find(x => x.id === e.id); S.msg = ''; if ($('#e-amt')) { const r = L.editManual(book, e.id, { amt: num(v('e-amt')), day: v('e-day') }, Date.now()); if (r.stop) { S.msg = r.stop; return; } }
@@ -940,7 +954,7 @@ const copy = t => { const a = document.createElement('textarea'); a.value = t; a
 let book, rev = 0, app, wait = null, busy = false, gone = false; const opt = {};
 const put = r => { if (r.log) { opt.last = r.log[0] ? Object.assign({}, r.log[0], { prev: r.log.slice(1) }) : null; } if (r.key) opt.key = r.key; if (r.devs) opt.devs = r.devs; if (r.rev) rev = r.rev; };
 const adopt = nb => { for (const k in book) delete book[k]; Object.assign(book, nb); };
-const idle = () => { const S = app.S, a = document.activeElement; return !busy && !wait && !S.form && !S.edit && !S.bud && !S.fix && !S.tf && !S.pick && !S.open && S.back == null && !S.text && !(a && /INPUT|TEXTAREA|SELECT/.test(a.tagName)); };
+const idle = () => { const S = app.S, a = document.activeElement; return !busy && !wait && !S.form && !S.edit && !S.bud && !S.fix && !S.tf && !S.pick && !S.open && S.back == null && !S.text && ![...document.querySelectorAll('.where')].some(i => i.value.trim()) && !(a && /INPUT|TEXTAREA|SELECT/.test(a.tagName)); };
 // 一次只送一份，後面改的等前一份回來再送
 async function flush() {
   if (busy || !wait || gone) return; busy = true; const t = wait; wait = null; say('存檔中');
